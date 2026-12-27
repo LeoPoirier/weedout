@@ -85,6 +85,7 @@
 
   .range-wrap{ display:flex; align-items:center; gap:10px; margin-top:4px;}
   input[type="range"]{ flex:1; accent-color: var(--green); height:28px; }
+  input[type="range"]:not([data-set]){ opacity:.45; }
   .range-val{
     min-width:34px; text-align:center; font-weight:700; color:var(--green-bright);
     background:#0d130a; border:1px solid var(--card-border); border-radius:8px; padding:4px 0;
@@ -143,6 +144,8 @@
   .chart .bar{ width:100%; max-width:26px; background: linear-gradient(180deg, var(--green-bright), var(--green-dark)); border-radius:5px 5px 2px 2px; min-height:2px; }
   .chart .day{ font-size:10px; color:var(--muted); margin-top:5px; }
   .chart .amt{ font-size:9px; color:var(--green-bright); margin-bottom:2px; }
+  .chart .missing .amt{ color:var(--muted); }
+  .chart .missing .bar{ background:var(--card-border); }
 
   details.entry{
     background:#0d130a; border:1px solid var(--card-border); border-radius:12px; margin-bottom:10px; overflow:hidden;
@@ -195,6 +198,10 @@
       <h2>📅 Date de l'entrée</h2>
       <input type="date" id="entryDate">
       <label class="small" id="loadedNotice" style="display:none;">Une entrée existe déjà pour cette date — elle sera mise à jour.</label>
+      <div id="draftNotice" style="display:none;">
+        <label class="small">Saisie non enregistrée, retrouvée pour cette date.</label>
+        <button type="button" class="btn-secondary" id="dropDraftBtn">Abandonner cette saisie</button>
+      </div>
     </div>
 
     <div class="card">
@@ -212,12 +219,12 @@
       <label>Émotion ressentie</label>
       <input type="text" id="emotion" placeholder="ex: frustration, tristesse...">
 
-      <label>Intensité du découragement (0–10) : <span id="val-decouragement">0</span></label>
+      <label>Intensité du découragement (0–10) : <span id="val-decouragement">–</span></label>
       <div class="range-wrap">
         <input type="range" min="0" max="10" value="0" id="decouragement">
       </div>
 
-      <label>Envie de fumer (0–10) : <span id="val-envie">0</span></label>
+      <label>Envie de fumer (0–10) : <span id="val-envie">–</span></label>
       <div class="range-wrap">
         <input type="range" min="0" max="10" value="0" id="envie">
       </div>
@@ -261,7 +268,7 @@
 
       <label>Activité réalisée</label>
       <input type="text" id="activiteRealisee">
-      <label>Satisfaction personnelle (0–10) : <span id="val-satisfaction">0</span></label>
+      <label>Satisfaction personnelle (0–10) : <span id="val-satisfaction">–</span></label>
       <div class="range-wrap">
         <input type="range" min="0" max="10" value="0" id="satisfaction">
       </div>
@@ -317,16 +324,16 @@
 
     <div class="card">
       <h2><span class="badge">E</span> État général</h2>
-      <label>Humeur (0–10) : <span id="val-humeur">0</span></label>
+      <label>Humeur (0–10) : <span id="val-humeur">–</span></label>
       <div class="range-wrap"><input type="range" min="0" max="10" value="0" id="humeur"></div>
 
-      <label>Motivation (0–10) : <span id="val-motivation">0</span></label>
+      <label>Motivation (0–10) : <span id="val-motivation">–</span></label>
       <div class="range-wrap"><input type="range" min="0" max="10" value="0" id="motivation"></div>
 
-      <label>Qualité du sommeil, nuit précédente (0–10) : <span id="val-sommeil">0</span></label>
+      <label>Qualité du sommeil, nuit précédente (0–10) : <span id="val-sommeil">–</span></label>
       <div class="range-wrap"><input type="range" min="0" max="10" value="0" id="sommeil"></div>
 
-      <label>Fatigue (0–10) : <span id="val-fatigue">0</span></label>
+      <label>Fatigue (0–10) : <span id="val-fatigue">–</span></label>
       <div class="range-wrap"><input type="range" min="0" max="10" value="0" id="fatigue"></div>
 
       <label>Observations</label>
@@ -354,10 +361,11 @@
       <div class="stat-grid">
         <div class="stat"><div class="val" id="s-jours">0</div><div class="lbl">jours avec<br>consommation</div></div>
         <div class="stat"><div class="val" id="s-total">0 g</div><div class="lbl">quantité<br>totale</div></div>
-        <div class="stat"><div class="val" id="s-moyenne">0 g</div><div class="lbl">moyenne<br>par jour</div></div>
+        <div class="stat"><div class="val" id="s-moyenne">0 g</div><div class="lbl">moyenne par<br>jour renseigné</div></div>
         <div class="stat"><div class="val" id="s-couvert">0/7</div><div class="lbl">jours<br>renseignés</div></div>
       </div>
       <div class="chart" id="chart"></div>
+      <label class="small" id="s-note"></label>
     </div>
 
     <div class="card">
@@ -420,6 +428,7 @@
 (function(){
   "use strict";
   const STORAGE_KEY = "weedout_entries_v1";
+  const DRAFTS_KEY = "weedout_drafts_v1"; // what is typed but not saved yet, by date
 
   function loadAll(){
     try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
@@ -428,6 +437,38 @@
   function saveAll(data){
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
+  function loadDrafts(){
+    try{ return JSON.parse(localStorage.getItem(DRAFTS_KEY)) || {}; }
+    catch(e){ return {}; }
+  }
+  function saveDrafts(drafts){
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+  }
+  function dropDraft(date){
+    const drafts = loadDrafts();
+    delete drafts[date];
+    saveDrafts(drafts);
+  }
+
+  // What was consumed on a day. Joints can be noted without a quantity in grams.
+  function conso(e){
+    const repas = (e.avantRepas==="oui" ? e.avantRepasQte||0 : 0) + (e.apresRepas==="oui" ? e.apresRepasQte||0 : 0);
+    const g = (e.pQuantite||0) + (e.quantiteTotale || repas) + (e.nocturneQte||0);
+    const oui = g>0 || e.nombreJoints>0 || !!e.heurePremierJoint || !!e.protocole?.consomme
+      || e.avantRepas==="oui" || e.apresRepas==="oui";
+    return { g, oui };
+  }
+  // Mood, motivation, sleep, fatigue; null if not answered. Entries saved before
+  // "format" existed have 0 there: four zeros in a row mean that nobody answered.
+  function etat(e, key){
+    if(!e.format && !e.humeur && !e.motivation && !e.sommeil && !e.fatigue) return null;
+    return typeof e[key] === "number" ? e[key] : null;
+  }
+  function sur10(v){ return typeof v === "number" ? v + "/10" : "–"; }
+  function esc(text){
+    return String(text).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  }
+
   function todayISO(){
     const d = new Date();
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -462,9 +503,8 @@
 
   // ---------- RANGE SLIDERS ----------
   document.querySelectorAll('input[type="range"]').forEach(r=>{
-    const out = document.getElementById("val-" + r.id);
-    if(out) out.textContent = r.value;
-    r.addEventListener("input", ()=>{ if(out) out.textContent = r.value; });
+    // A click without moving is an answer too: it means 0.
+    ["input","click"].forEach(type=> r.addEventListener(type, ()=> setRange(r.id, r.value)));
   });
 
   // ---------- RADIO PILLS ----------
@@ -486,8 +526,8 @@
       contrariete: document.querySelector('input[name="contrariete"]:checked')?.value || "",
       declencheur: val("declencheur"),
       emotion: val("emotion"),
-      decouragement: num("decouragement"),
-      envie: num("envie"),
+      decouragement: rng("decouragement"),
+      envie: rng("envie"),
       protocole: {
         differe: chk("p-differe"),
         identifie: chk("p-identifie"),
@@ -502,7 +542,7 @@
       activites: collectActivites(),
       activiteRealisee: val("activiteRealisee"),
       tempsConsacre: num("tempsConsacre"),
-      satisfaction: num("satisfaction"),
+      satisfaction: rng("satisfaction"),
 
       heurePremierJoint: val("heurePremierJoint"),
       nombreJoints: num("nombreJoints"),
@@ -515,21 +555,22 @@
       nocturneQte: numf("nocturneQte"),
       heureReveil: val("heureReveil"),
 
-      humeur: num("humeur"),
-      motivation: num("motivation"),
-      sommeil: num("sommeil"),
-      fatigue: num("fatigue"),
+      humeur: rng("humeur"),
+      motivation: rng("motivation"),
+      sommeil: rng("sommeil"),
+      fatigue: rng("fatigue"),
       observations: val("observations")
     };
   }
   function val(id){ return document.getElementById(id).value.trim(); }
   function num(id){ return parseInt(document.getElementById(id).value) || 0; }
+  function rng(id){ const el = document.getElementById(id); return el.dataset.set ? parseInt(el.value) : null; }
   function chk(id){ return document.getElementById(id).checked; }
   function numf(id){ const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? 0 : v; }
 
   // ---------- ACTIVITÉS (dynamic list) ----------
   function activiteRowHTML(nom, heure){
-    const safeNom = (nom || "").replace(/"/g, "&quot;");
+    const safeNom = esc(nom || "");
     return `<div class="activite-row">
       <input type="text" class="act-nom" placeholder="Activité" value="${safeNom}">
       <input type="time" class="act-heure" value="${heure || ""}">
@@ -541,7 +582,10 @@
     const wrap = document.createElement("div");
     wrap.innerHTML = activiteRowHTML(nom, heure);
     const row = wrap.firstElementChild;
-    row.querySelector(".act-del").addEventListener("click", ()=> row.remove());
+    row.querySelector(".act-del").addEventListener("click", ()=>{
+      row.remove();
+      document.getElementById("activitesList").dispatchEvent(new Event("change", { bubbles: true }));
+    });
     list.appendChild(row);
   }
   function resetActivites(){
@@ -595,16 +639,16 @@
     setVal("nocturneQte", entry.nocturneQte);
     setVal("heureReveil", entry.heureReveil);
 
-    setRange("humeur", entry.humeur);
-    setRange("motivation", entry.motivation);
-    setRange("sommeil", entry.sommeil);
-    setRange("fatigue", entry.fatigue);
+    setRange("humeur", etat(entry, "humeur"));
+    setRange("motivation", etat(entry, "motivation"));
+    setRange("sommeil", etat(entry, "sommeil"));
+    setRange("fatigue", etat(entry, "fatigue"));
     setVal("observations", entry.observations);
   }
   function resetForm(){
     document.querySelectorAll('#tab-daily input[type="text"], #tab-daily input[type="time"], #tab-daily input[type="number"], #tab-daily textarea').forEach(i=>i.value="");
     document.querySelectorAll('#tab-daily input[type="checkbox"]').forEach(i=>i.checked=false);
-    document.querySelectorAll('#tab-daily input[type="range"]').forEach(i=>{ i.value=0; const out=document.getElementById("val-"+i.id); if(out) out.textContent="0"; });
+    document.querySelectorAll('#tab-daily input[type="range"]').forEach(i=> setRange(i.id, null));
     document.querySelectorAll('.radio-row .pill').forEach(p=>p.classList.remove("active"));
     document.querySelectorAll('.radio-row input[type="radio"]').forEach(r=>r.checked=false);
     document.getElementById("avantRepasOuiNon").value = "non";
@@ -615,9 +659,10 @@
   function setChk(id, v){ document.getElementById(id).checked = !!v; }
   function setRange(id, v){
     const el = document.getElementById(id);
+    const answered = v !== null && v !== undefined;
     el.value = v || 0;
-    const out = document.getElementById("val-"+id);
-    if(out) out.textContent = el.value;
+    if(answered) el.dataset.set = "1"; else delete el.dataset.set;
+    document.getElementById("val-"+id).textContent = answered ? el.value : "–";
   }
   function setRadio(name, value){
     document.querySelectorAll(`input[name="${name}"]`).forEach(r=>{
@@ -627,25 +672,53 @@
   }
 
   function loadEntryIntoForm(date){
-    const all = loadAll();
-    const notice = document.getElementById("loadedNotice");
-    if(all[date]){
-      fillForm(all[date]);
-      notice.style.display = "block";
-    } else {
-      resetForm();
-      notice.style.display = "none";
-    }
+    const entry = loadAll()[date], draft = loadDrafts()[date];
+    if(draft || entry) fillForm(draft || entry); else resetForm();
+    document.getElementById("loadedNotice").style.display = entry ? "block" : "none";
+    document.getElementById("draftNotice").style.display = draft ? "block" : "none";
   }
   entryDateInput.addEventListener("change", ()=> loadEntryIntoForm(entryDateInput.value));
   loadEntryIntoForm(entryDateInput.value);
+
+  // Everything typed is kept as a draft until it is saved.
+  function keepDraft(ev){
+    const date = entryDateInput.value;
+    if(ev.target === entryDateInput || !date) return;
+    const drafts = loadDrafts();
+    drafts[date] = Object.assign({ date, format: 2 }, collectFormFields());
+    saveDrafts(drafts);
+  }
+  const daily = document.getElementById("tab-daily");
+  daily.addEventListener("input", keepDraft);
+  daily.addEventListener("change", keepDraft);
+  daily.addEventListener("click", ev=>{
+    if(ev.target.matches('input[type="range"], .pill')) keepDraft(ev);
+  });
+  document.getElementById("dropDraftBtn").addEventListener("click", ()=>{
+    dropDraft(entryDateInput.value);
+    loadEntryIntoForm(entryDateInput.value);
+  });
+
+  // The page can stay open for days on a phone: show the new day when it comes back.
+  let openedOn = todayISO();
+  document.addEventListener("visibilitychange", ()=>{
+    const today = todayISO();
+    if(document.hidden || today === openedOn) return;
+    if(entryDateInput.value === openedOn){
+      entryDateInput.value = today;
+      loadEntryIntoForm(today);
+    }
+    openedOn = today;
+  });
 
   document.getElementById("submitBtn").addEventListener("click", ()=>{
     const date = entryDateInput.value;
     if(!date){ toast("Choisis une date"); return; }
     const all = loadAll();
-    all[date] = Object.assign({ date }, collectFormFields());
+    all[date] = Object.assign({ date, format: 2 }, collectFormFields());
     saveAll(all);
+    dropDraft(date);
+    document.getElementById("draftNotice").style.display = "none";
     toast("✅ Entrée du " + fmtDateFR(date) + " enregistrée");
     document.getElementById("loadedNotice").style.display = "block";
   });
@@ -719,41 +792,37 @@
     const entries = range.map(d => all[d] || null);
     const present = entries.filter(e => e !== null);
 
-    let joursConso = 0, totalQte = 0, impulsif = 0, differe = 0, evite = 0, contrariete = 0;
-    let sH=0,sM=0,sS=0,sF=0, nH=0,nM=0,nS=0,nF=0;
+    let joursConso = 0, sansQte = 0, totalQte = 0, impulsif = 0, differe = 0, evite = 0, contrariete = 0;
 
     present.forEach(e=>{
-      const qte = (e.pQuantite||0) + (e.quantiteTotale||0) + (e.nocturneQte||0);
-      if(qte > 0) joursConso++;
-      totalQte += qte;
+      const c = conso(e);
+      if(c.oui) joursConso++;
+      if(c.oui && !c.g) sansQte++;
+      totalQte += c.g;
       if(e.protocole?.consomme) impulsif++;
       if(e.protocole?.differe) differe++;
       if(e.protocole?.evite) evite++;
       if(e.contrariete === "oui") contrariete++;
-      if(typeof e.humeur === "number"){ sH+=e.humeur; nH++; }
-      if(typeof e.motivation === "number"){ sM+=e.motivation; nM++; }
-      if(typeof e.sommeil === "number"){ sS+=e.sommeil; nS++; }
-      if(typeof e.fatigue === "number"){ sF+=e.fatigue; nF++; }
     });
 
     document.getElementById("s-jours").textContent = joursConso;
     document.getElementById("s-total").textContent = totalQte.toFixed(1) + " g";
-    document.getElementById("s-moyenne").textContent = (totalQte/7).toFixed(2) + " g";
+    document.getElementById("s-moyenne").textContent = present.length ? (totalQte/present.length).toFixed(2) + " g" : "–";
+    document.getElementById("s-note").textContent = sansQte
+      ? sansQte + " jour(s) avec consommation sans quantité notée : le total et la moyenne sont des minimums." : "";
     document.getElementById("s-couvert").textContent = present.length + "/7";
     document.getElementById("s-impulsif").textContent = impulsif;
     document.getElementById("s-differe").textContent = differe;
     document.getElementById("s-evite").textContent = evite;
     document.getElementById("s-contrariete").textContent = contrariete;
-    document.getElementById("s-humeur").textContent = nH ? (sH/nH).toFixed(1) : "–";
-    document.getElementById("s-motivation").textContent = nM ? (sM/nM).toFixed(1) : "–";
-    document.getElementById("s-sommeil").textContent = nS ? (sS/nS).toFixed(1) : "–";
-    document.getElementById("s-fatigue").textContent = nF ? (sF/nF).toFixed(1) : "–";
+    ["humeur","motivation","sommeil","fatigue"].forEach(key=>{
+      const v = present.map(e=> etat(e, key)).filter(x=> x !== null);
+      document.getElementById("s-" + key).textContent = v.length ? (v.reduce((a,b)=> a+b, 0)/v.length).toFixed(1) : "–";
+    });
 
     const dayLabels = ["Dim","Lun","Mar","Mer","Jeu","Ven","Sam"];
-    const qtes = range.map(d => {
-      const e = all[d];
-      return e ? ((e.pQuantite||0) + (e.quantiteTotale||0) + (e.nocturneQte||0)) : 0;
-    });
+    const consos = range.map(d => all[d] ? conso(all[d]) : null); // null: nothing noted that day
+    const qtes = consos.map(c => c ? c.g : 0);
     const max = Math.max(1, ...qtes);
     const chart = document.getElementById("chart");
     chart.innerHTML = "";
@@ -762,8 +831,9 @@
       const h = Math.max(2, Math.round((q/max)*90));
       const dayName = dayLabels[new Date(d+"T00:00:00").getDay()];
       const wrap = document.createElement("div");
-      wrap.className = "bar-wrap";
-      wrap.innerHTML = `<div class="amt">${q>0?q.toFixed(1):''}</div><div class="bar" style="height:${h}px"></div><div class="day">${dayName}</div>`;
+      const c = consos[i];
+      wrap.className = c ? "bar-wrap" : "bar-wrap missing";
+      wrap.innerHTML = `<div class="amt">${!c ? '–' : q>0 ? q.toFixed(1) : c.oui ? '?' : '0'}</div><div class="bar" style="height:${h}px"></div><div class="day">${dayName}</div>`;
       chart.appendChild(wrap);
     });
   }
@@ -781,36 +851,36 @@
     }
     dates.forEach(date=>{
       const e = all[date];
-      const qte = (e.pQuantite||0) + (e.quantiteTotale||0) + (e.nocturneQte||0);
+      const c = conso(e);
       const det = document.createElement("details");
       det.className = "entry";
       det.innerHTML = `
         <summary>
           <span class="date">${fmtDateFR(date)}</span>
-          <span class="mini">${qte>0 ? qte.toFixed(1)+' g' : 'pas de conso'} · humeur ${e.humeur ?? '–'}/10</span>
+          <span class="mini">${c.g>0 ? c.g.toFixed(1)+' g' : c.oui ? 'quantité non notée' : 'pas de conso'} · humeur ${sur10(etat(e, "humeur"))}</span>
         </summary>
         <div class="entry-body">
           <div class="row"><span class="k">Contrariété</span><span>${e.contrariete || '–'}</span></div>
-          <div class="row"><span class="k">Déclencheur</span><span>${e.declencheur || '–'}</span></div>
-          <div class="row"><span class="k">Émotion</span><span>${e.emotion || '–'}</span></div>
-          <div class="row"><span class="k">Découragement</span><span>${e.decouragement}/10</span></div>
-          <div class="row"><span class="k">Envie de fumer</span><span>${e.envie}/10</span></div>
+          <div class="row"><span class="k">Déclencheur</span><span>${esc(e.declencheur || '–')}</span></div>
+          <div class="row"><span class="k">Émotion</span><span>${esc(e.emotion || '–')}</span></div>
+          <div class="row"><span class="k">Découragement</span><span>${sur10(e.decouragement)}</span></div>
+          <div class="row"><span class="k">Envie de fumer</span><span>${sur10(e.envie)}</span></div>
           <div class="row"><span class="k">Protocole 20min</span><span>${["differe","identifie","reevalue","evite","consomme"].filter(k=>e.protocole?.[k]).map(k=>({differe:"différé",identifie:"identifié",reevalue:"réévalué",evite:"évité",consomme:"consommé"}[k])).join(", ") || '–'}</span></div>
           <div class="row"><span class="k">Qté (impulsive)</span><span>${e.pQuantite || 0} g</span></div>
           <div class="row"><span class="k">Heure retour</span><span>${e.heureRetour || '–'}</span></div>
-          <div class="row"><span class="k">Activités prévues</span><span>${(e.activites && e.activites.length) ? e.activites.map(a=> a.activite + (a.heure ? ' ('+a.heure+')' : '')).join(', ') : (e.activitePrevue || '–')}</span></div>
-          <div class="row"><span class="k">Activité réalisée</span><span>${e.activiteRealisee || '–'}</span></div>
+          <div class="row"><span class="k">Activités prévues</span><span>${(e.activites && e.activites.length) ? esc(e.activites.map(a=> a.activite + (a.heure ? ' ('+a.heure+')' : '')).join(', ')) : esc(e.activitePrevue || '–')}</span></div>
+          <div class="row"><span class="k">Activité réalisée</span><span>${esc(e.activiteRealisee || '–')}</span></div>
           <div class="row"><span class="k">Temps consacré</span><span>${e.tempsConsacre||0} min</span></div>
-          <div class="row"><span class="k">Satisfaction soirée</span><span>${e.satisfaction}/10</span></div>
+          <div class="row"><span class="k">Satisfaction soirée</span><span>${sur10(e.satisfaction)}</span></div>
           <div class="row"><span class="k">Nb joints</span><span>${e.nombreJoints||0}</span></div>
           <div class="row"><span class="k">Qté totale soir</span><span>${e.quantiteTotale||0} g</span></div>
           <div class="row"><span class="k">Avant repas</span><span>${e.avantRepas==='oui' ? (e.avantRepasQte+' g') : 'Non'}</span></div>
           <div class="row"><span class="k">Après repas</span><span>${e.apresRepas==='oui' ? (e.apresRepasQte+' g') : 'Non'}</span></div>
           <div class="row"><span class="k">Consommation nocturne</span><span>${e.nocturneQte ? e.nocturneQte+' g' : '–'}</span></div>
           <div class="row"><span class="k">Heure de réveil</span><span>${e.heureReveil || '–'}</span></div>
-          <div class="row"><span class="k">Humeur / Motivation</span><span>${e.humeur}/10 · ${e.motivation}/10</span></div>
-          <div class="row"><span class="k">Sommeil / Fatigue</span><span>${e.sommeil}/10 · ${e.fatigue}/10</span></div>
-          <div class="row"><span class="k">Observations</span><span>${e.observations || '–'}</span></div>
+          <div class="row"><span class="k">Humeur / Motivation</span><span>${sur10(etat(e, "humeur"))} · ${sur10(etat(e, "motivation"))}</span></div>
+          <div class="row"><span class="k">Sommeil / Fatigue</span><span>${sur10(etat(e, "sommeil"))} · ${sur10(etat(e, "fatigue"))}</span></div>
+          <div class="row"><span class="k">Observations</span><span>${esc(e.observations || '–')}</span></div>
           <button class="btn-danger del" data-date="${date}">Supprimer cette entrée</button>
         </div>
       `;
@@ -823,6 +893,8 @@
           const all = loadAll();
           delete all[btn.dataset.date];
           saveAll(all);
+          dropDraft(btn.dataset.date);
+          loadEntryIntoForm(entryDateInput.value);
           renderEntries();
           toast("Entrée supprimée");
         }
@@ -854,13 +926,20 @@
     reader.onload = () => {
       try{
         const imported = JSON.parse(reader.result);
+        const dates = Object.keys(imported);
+        const isDay = d=> /^\d{4}-\d{2}-\d{2}$/.test(d) && imported[d] && typeof imported[d] === "object";
+        if(!dates.length || !dates.every(isDay)) throw new Error("not an export of this app");
         const all = loadAll();
-        Object.assign(all, imported);
+        const changed = dates.filter(d=> all[d] && JSON.stringify(all[d]) !== JSON.stringify(imported[d]));
+        const replace = changed.length > 0 && confirm(changed.length + " jour(s) existent déjà avec un contenu différent. Les remplacer par ceux du fichier ?");
+        const taken = dates.filter(d=> !all[d] || (replace && changed.includes(d)));
+        taken.forEach(d=>{ all[d] = imported[d]; });
         saveAll(all);
+        loadEntryIntoForm(entryDateInput.value);
         renderEntries();
-        toast("Import réussi (" + Object.keys(imported).length + " entrées fusionnées)");
+        toast("Import réussi (" + taken.length + " entrée(s) ajoutée(s) ou remplacée(s))");
       }catch(e){
-        alert("Fichier JSON invalide.");
+        alert("Ce fichier n'est pas un export de WeedOut. Rien n'a été modifié.");
       }
       ev.target.value = "";
     };
@@ -870,6 +949,8 @@
   document.getElementById("wipeBtn").addEventListener("click", ()=>{
     if(confirm("⚠️ Supprimer définitivement TOUTES les entrées enregistrées sur cet appareil ? Pense à exporter un JSON avant si besoin.")){
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(DRAFTS_KEY);
+      loadEntryIntoForm(entryDateInput.value);
       renderEntries();
       toast("Toutes les données ont été effacées");
     }
