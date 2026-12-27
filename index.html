@@ -671,9 +671,12 @@
     });
   }
 
+  let unchanged = ""; // the fields as they were saved, to know if there is a draft to keep
   function loadEntryIntoForm(date){
     const entry = loadAll()[date], draft = loadDrafts()[date];
-    if(draft || entry) fillForm(draft || entry); else resetForm();
+    if(entry) fillForm(entry); else resetForm();
+    unchanged = JSON.stringify(collectFormFields());
+    if(draft) fillForm(draft);
     document.getElementById("loadedNotice").style.display = entry ? "block" : "none";
     document.getElementById("draftNotice").style.display = draft ? "block" : "none";
   }
@@ -684,8 +687,10 @@
   function keepDraft(ev){
     const date = entryDateInput.value;
     if(ev.target === entryDateInput || !date) return;
+    const fields = collectFormFields();
+    if(JSON.stringify(fields) === unchanged) return dropDraft(date);
     const drafts = loadDrafts();
-    drafts[date] = Object.assign({ date, format: 2 }, collectFormFields());
+    drafts[date] = Object.assign({ date, format: 2 }, fields);
     saveDrafts(drafts);
   }
   const daily = document.getElementById("tab-daily");
@@ -699,12 +704,14 @@
     loadEntryIntoForm(entryDateInput.value);
   });
 
-  // The page can stay open for days on a phone: show the new day when it comes back.
+  // The page can stay open for days on a phone: show the new day when it comes back,
+  // unless something typed is still waiting to be saved.
   let openedOn = todayISO();
   document.addEventListener("visibilitychange", ()=>{
     const today = todayISO();
     if(document.hidden || today === openedOn) return;
     if(entryDateInput.value === openedOn){
+      if(loadDrafts()[openedOn]) return;
       entryDateInput.value = today;
       loadEntryIntoForm(today);
     }
@@ -715,7 +722,9 @@
     const date = entryDateInput.value;
     if(!date){ toast("Choisis une date"); return; }
     const all = loadAll();
-    all[date] = Object.assign({ date, format: 2 }, collectFormFields());
+    const fields = collectFormFields();
+    all[date] = Object.assign({ date, format: 2 }, fields);
+    unchanged = JSON.stringify(fields);
     saveAll(all);
     dropDraft(date);
     document.getElementById("draftNotice").style.display = "none";
